@@ -1,0 +1,18 @@
+{{- if .Values.deploy.database }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Values.database.name }}-pvc
+  labels:
+    {{- include "chatbot-rag.labels" . | nindent 4 }}
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: {{ .Values.database.storage.size }}
+  {{- if .Values.database.storage.storageClassName }}
+  storageClassName: {{ .Values.database.storage.storageClassName }}
+  {{- end }}
+{{- end }}

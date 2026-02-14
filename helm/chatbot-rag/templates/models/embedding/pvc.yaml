@@ -1,0 +1,19 @@
+{{- if .Values.deploy.embedding }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: embedding-model
+  namespace: {{ .Values.embedding.namespace }}
+  labels:
+    {{- include "chatbot-rag.labels" . | nindent 4 }}
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: {{ .Values.embedding.pvc.size }}
+  {{- if .Values.embedding.pvc.storageClassName }}
+  storageClassName: {{ .Values.embedding.pvc.storageClassName }}
+  {{- end }}
+{{- end }}

@@ -1,0 +1,37 @@
+---
+apiVersion: serving.kserve.io/v1alpha1
+kind: ServingRuntime
+metadata:
+  name: tei-1.6
+  namespace: rag-demo
+  annotations:
+    opendatahub.io/accelerator-name: ''
+    opendatahub.io/apiProtocol: REST
+    opendatahub.io/recommended-accelerators: '["nvidia.com/gpu"]'
+    opendatahub.io/template-display-name: TEI 1.6
+    opendatahub.io/template-name: tei-1.6
+    openshift.io/display-name: tei-1.6
+  labels:
+    opendatahub.io/dashboard: "true"
+spec:
+  annotations:
+    prometheus.io/path: /metrics
+    prometheus.io/port: "8080"
+  containers:
+  - args:
+    - --model-id=/mnt/models
+    - --max-batch-tokens=2048
+    - --port=8080
+    - --max-client-batch-size=2048
+    - --auto-truncate
+    image: ghcr.io/huggingface/text-embeddings-inference:cuda-sha-106d25f
+    name: kserve-container
+    ports:
+    - containerPort: 8080
+      name: http1
+      protocol: TCP
+  multiModel: false
+  supportedModelFormats:
+  - autoSelect: true
+    name: sBERT
+

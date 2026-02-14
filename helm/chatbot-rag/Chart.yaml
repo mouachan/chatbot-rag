@@ -1,0 +1,6 @@
+apiVersion: v2
+name: chatbot-rag
+description: RAG-augmented multimodal chatbot with pgvector and vLLM models
+type: application
+version: 1.0.0
+appVersion: "1.0.0"

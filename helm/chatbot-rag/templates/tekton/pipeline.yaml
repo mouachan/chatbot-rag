@@ -1,0 +1,98 @@
+{{- if .Values.deploy.tektonPipeline }}
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: {{ .Values.tektonPipeline.name }}
+  labels:
+    app.kubernetes.io/component: tekton-pipeline
+    app.kubernetes.io/part-of: chatbot-rag
+spec:
+  params:
+    - name: document-url
+      type: string
+      description: URL of the document to fetch and ingest
+    - name: document-name
+      type: string
+      description: Human-readable document name for metadata
+    - name: chunk-size
+      type: string
+      default: "1000"
+      description: Chunk size in characters
+    - name: chunk-overlap
+      type: string
+      default: "200"
+      description: Overlap between chunks in characters
+    - name: embedding-endpoint
+      type: string
+      description: Embedding API endpoint URL
+    - name: embedding-model
+      type: string
+      description: Embedding model name
+    - name: embedding-api-key
+      type: string
+      default: "dummy"
+      description: Embedding API key
+    - name: embedding-dimensions
+      type: string
+      default: ""
+      description: Embedding dimensions (empty for model default)
+    - name: embedding-dim
+      type: string
+      default: "768"
+      description: Vector column dimension in the database
+  workspaces:
+    - name: shared-workspace
+      description: Shared workspace (PVC) for passing data between tasks
+  tasks:
+    - name: fetch-document
+      taskRef:
+        name: fetch-document
+      params:
+        - name: url
+          value: $(params.document-url)
+      workspaces:
+        - name: shared-workspace
+          workspace: shared-workspace
+    - name: parse-with-docling
+      runAfter:
+        - fetch-document
+      taskRef:
+        name: parse-with-docling
+      workspaces:
+        - name: shared-workspace
+          workspace: shared-workspace
+    - name: init-db
+      runAfter:
+        - fetch-document
+      taskRef:
+        name: init-db
+      params:
+        - name: embedding-dim
+          value: $(params.embedding-dim)
+    - name: chunk-embed-store
+      runAfter:
+        - parse-with-docling
+        - init-db
+      taskRef:
+        name: chunk-embed-store
+      params:
+        - name: document-name
+          value: $(params.document-name)
+        - name: source-url
+          value: $(params.document-url)
+        - name: chunk-size
+          value: $(params.chunk-size)
+        - name: chunk-overlap
+          value: $(params.chunk-overlap)
+        - name: embedding-endpoint
+          value: $(params.embedding-endpoint)
+        - name: embedding-model
+          value: $(params.embedding-model)
+        - name: embedding-api-key
+          value: $(params.embedding-api-key)
+        - name: embedding-dimensions
+          value: $(params.embedding-dimensions)
+      workspaces:
+        - name: shared-workspace
+          workspace: shared-workspace
+{{- end }}

@@ -1,0 +1,95 @@
+{{- if .Values.deploy.application }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Values.application.name }}
+  labels:
+    {{- include "chatbot-rag.labels" . | nindent 4 }}
+    {{- include "chatbot-rag.selectorLabels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.application.replicas }}
+  selector:
+    matchLabels:
+      {{- include "chatbot-rag.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "chatbot-rag.selectorLabels" . | nindent 8 }}
+        deployment: {{ .Values.application.name }}
+    spec:
+      containers:
+        - name: {{ .Values.application.name }}
+          image: {{ .Values.application.image.repository }}:{{ .Values.application.image.tag }}
+          imagePullPolicy: {{ .Values.application.image.pullPolicy }}
+          ports:
+            - containerPort: {{ .Values.application.port }}
+              protocol: TCP
+          env:
+            - name: CONFIG_FILE
+              value: '/opt/app-rot/src/config/config.json'
+            # OpenTelemetry
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.application.otel.endpoint | quote }}
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: {{ .Values.application.otel.protocol | quote }}
+            - name: OTEL_SERVICE_NAME
+              value: {{ .Values.application.name | quote }}
+            - name: OTEL_SERVICE_VERSION
+              value: {{ .Chart.AppVersion | quote }}
+            - name: OTEL_EXPORTER_OTLP_INSECURE
+              value: {{ .Values.application.otel.insecure | quote }}
+            # PostgreSQL pgvector
+            - name: PGVECTOR_HOST
+              value: {{ .Values.database.name | quote }}
+            - name: PGVECTOR_PORT
+              value: {{ .Values.database.port | quote }}
+            - name: PGVECTOR_DB
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Values.database.name }}-config
+                  key: POSTGRES_DB
+            - name: PGVECTOR_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Values.database.name }}-config
+                  key: POSTGRES_USER
+            - name: PGVECTOR_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.name }}-secret
+                  key: POSTGRES_PASSWORD
+            # Embedding API
+            - name: EMBEDDING_ENDPOINT
+              value: {{ .Values.application.embedding.endpoint | quote }}
+            - name: EMBEDDING_MODEL
+              value: {{ .Values.application.embedding.model | quote }}
+            - name: EMBEDDING_DIM
+              value: {{ .Values.application.embedding.dim | quote }}
+            # RAG defaults
+            - name: RAG_CHUNK_SIZE
+              value: {{ .Values.application.rag.chunkSize | quote }}
+            - name: RAG_CHUNK_OVERLAP
+              value: {{ .Values.application.rag.chunkOverlap | quote }}
+            - name: RAG_TOP_K
+              value: {{ .Values.application.rag.topK | quote }}
+            - name: RAG_TEMPERATURE
+              value: {{ .Values.application.rag.temperature | quote }}
+          {{- with .Values.application.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: config-volume
+              mountPath: '/opt/app-rot/src/config'
+              readOnly: true
+      volumes:
+        - name: config-volume
+          secret:
+            secretName: {{ .Values.application.configSecret }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 25%
+      maxSurge: 25%
+{{- end }}

@@ -1,0 +1,18 @@
+{{- if .Values.deploy.tektonPipeline }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Values.tektonPipeline.name }}-workspace
+  labels:
+    app.kubernetes.io/component: tekton-pipeline
+    app.kubernetes.io/part-of: chatbot-rag
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: {{ .Values.tektonPipeline.workspace.size }}
+  {{- if .Values.tektonPipeline.workspace.storageClassName }}
+  storageClassName: {{ .Values.tektonPipeline.workspace.storageClassName }}
+  {{- end }}
+{{- end }}

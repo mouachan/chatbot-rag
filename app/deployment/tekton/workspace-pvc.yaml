@@ -1,0 +1,14 @@
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: rag-ingestion-pipeline-workspace
+  labels:
+    app.kubernetes.io/component: tekton-pipeline
+    app.kubernetes.io/part-of: chatbot-rag
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi

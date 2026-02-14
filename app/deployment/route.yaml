@@ -1,0 +1,18 @@
+---
+kind: Route
+apiVersion: route.openshift.io/v1
+metadata:
+  name: chatbot-rag
+  labels:
+    app: chatbot-rag
+spec:
+  to:
+    kind: Service
+    name: chatbot-rag
+    weight: 100
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+  wildcardPolicy: None

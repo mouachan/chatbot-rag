@@ -1,0 +1,226 @@
+# ============================================================
+# Deployment toggles - enable/disable each component
+# ============================================================
+deploy:
+  # Application (chatbot-rag) - deployed in .Release.Namespace
+  application: true
+
+  # PostgreSQL pgvector database - deployed in .Release.Namespace
+  database: true
+
+  # RAG ingestion job - deployed in .Release.Namespace
+  ingestionJob: false
+
+  # LLM model (llama-3.3-70b) - deployed in its own namespace
+  llm: false
+
+  # Embedding model (gemma-300m) - deployed in its own namespace
+  embedding: false
+
+  # Tekton RAG ingestion pipeline
+  tektonPipeline: false
+
+# ============================================================
+# Application configuration
+# ============================================================
+application:
+  name: chatbot-rag
+  image:
+    repository: quay.io/mouachan/chatbot-rag
+    tag: latest
+    pullPolicy: Always
+  replicas: 1
+  port: 5000
+  configSecret: chatbot-rag
+  resources: {}
+
+  # OpenTelemetry
+  otel:
+    enabled: false
+    endpoint: ""
+    protocol: grpc
+    insecure: "false"
+
+  # RAG defaults
+  rag:
+    chunkSize: 1000
+    chunkOverlap: 200
+    topK: 5
+    temperature: "0.3"
+
+  # Embedding endpoint used by the app
+  embedding:
+    endpoint: "http://gemma-predictor.embeddinggemma-300m.svc.cluster.local:8080/v1"
+    model: "embeddinggemma-300m"
+    dim: 768
+    # Dimensions to pass to the embedding API (empty = use model default).
+    # Some models (e.g. embeddinggemma) don't support overriding dimensions.
+    apiDimensions: ""
+
+  # Route (OpenShift)
+  route:
+    enabled: true
+    tls:
+      termination: edge
+      insecureEdgeTerminationPolicy: Redirect
+
+# ============================================================
+# Database configuration (PostgreSQL pgvector)
+# ============================================================
+database:
+  name: postgresql
+  image: quay.io/rh-aiservices-bu/postgresql-15-pgvector-c9s:latest
+  port: 5432
+  dbName: chatbot_rag
+  user: chatbot_user
+  password: "changeme"
+  storage:
+    size: 10Gi
+    storageClassName: ""
+  resources:
+    requests:
+      memory: "512Mi"
+      cpu: "500m"
+    limits:
+      memory: "2Gi"
+      cpu: "2000m"
+
+# ============================================================
+# Ingestion Job configuration
+# ============================================================
+ingestionJob:
+  name: rag-ingestion-ai-act
+  chunkSize: 1000
+  chunkOverlap: 200
+  backoffLimit: 3
+  resources:
+    requests:
+      memory: "512Mi"
+      cpu: "500m"
+    limits:
+      memory: "2Gi"
+      cpu: "2000m"
+
+# ============================================================
+# Tekton RAG ingestion pipeline configuration
+# ============================================================
+tektonPipeline:
+  name: rag-ingestion-pipeline
+  documentUrl: "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32024R1689"
+  documentName: "EU AI Act (Regulation 2024/1689)"
+  chunkSize: 1000
+  chunkOverlap: 200
+  workspace:
+    size: 5Gi
+    storageClassName: ""
+  doclingImage: "quay.io/docling-project/docling-serve-cpu:latest"
+  resources:
+    fetch:
+      limits:
+        memory: "256Mi"
+        cpu: "500m"
+    parse:
+      limits:
+        memory: "2Gi"
+        cpu: "2000m"
+    embedStore:
+      limits:
+        memory: "1Gi"
+        cpu: "1000m"
+
+# ============================================================
+# LLM model configuration (deployed in its own namespace)
+# ============================================================
+llm:
+  namespace: llama-3-3-70b
+  name: llama
+  displayName: llama-3-3-70b-instruct-quantized-w8a8
+  storageUri: oci://registry.redhat.io/rhelai1/modelcar-llama-3-3-70b-instruct-quantized-w8a8:1.5
+  runtime:
+    image: registry.redhat.io/rhaiis/vllm-cuda-rhel9:latest
+  model:
+    args:
+      - --model
+      - /mnt/models
+      - --gpu-memory-utilization
+      - "0.95"
+      - --max-model-len
+      - "20256"
+      - --tensor-parallel-size
+      - "4"
+      - --dtype=auto
+      - --kv-cache-dtype
+      - fp8
+      - --served-model-name
+      - llama-3-3-70b-instruct-quantized-w8a8
+      - --enforce-eager
+      - --enable-auto-tool-choice
+      - --tool-call-parser
+      - llama3_json
+      - --chat-template=/opt/app-root/template/tool_chat_template_llama3.2_json.jinja
+    resources:
+      limits:
+        cpu: "8"
+        memory: 32Gi
+        nvidia.com/gpu: "4"
+      requests:
+        cpu: "8"
+        memory: 32Gi
+        nvidia.com/gpu: "4"
+  connection:
+    displayName: Llama 3-3 70B Instruct
+
+# ============================================================
+# Embedding model configuration (deployed in its own namespace)
+# ============================================================
+embedding:
+  namespace: embeddinggemma-300m
+  name: gemma
+  displayName: embeddinggemma-300m
+  modelName: google/embeddinggemma-300m
+  downloadPath: /mnt/models/embeddinggemma-300m
+  runtime:
+    image: registry.redhat.io/rhaiis/vllm-cuda-rhel9:latest
+  model:
+    args:
+      - --model
+      - /mnt/models/embeddinggemma-300m
+      - --gpu-memory-utilization
+      - "0.90"
+      - --max-model-len
+      - "2048"
+      - --tensor-parallel-size
+      - "1"
+      - --dtype=auto
+      - --enforce-eager
+      - --served-model-name
+      - embeddinggemma-300m
+    resources:
+      limits:
+        cpu: "2"
+        memory: 8Gi
+        nvidia.com/gpu: "1"
+      requests:
+        cpu: "1"
+        memory: 8Gi
+        nvidia.com/gpu: "1"
+  pvc:
+    size: 10Gi
+    storageClassName: gp3-csi
+  hfToken: "REPLACE_WITH_YOUR_HF_TOKEN"
+  downloadJob:
+    enabled: true
+    image: quay.io/mouachan/agentic-claims-demo/hfcli:v1.3
+    resources:
+      requests:
+        cpu: "1"
+        memory: 4Gi
+      limits:
+        cpu: 1200m
+        memory: 4Gi
+  nodeSelector:
+    node-role.kubernetes.io/gpu: ""
+  tolerations:
+    - effect: NoSchedule
+      key: nvidia.com/gpu
+      operator: Exists

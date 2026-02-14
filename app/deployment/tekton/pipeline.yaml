@@ -1,0 +1,62 @@
+---
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: rag-ingestion-pipeline
+  labels:
+    app.kubernetes.io/component: tekton-pipeline
+    app.kubernetes.io/part-of: chatbot-rag
+spec:
+  params:
+    - name: document-url
+      type: string
+      description: URL of the document to fetch and ingest
+    - name: document-name
+      type: string
+      description: Human-readable document name for metadata
+    - name: chunk-size
+      type: string
+      default: "1000"
+      description: Chunk size in characters
+    - name: chunk-overlap
+      type: string
+      default: "200"
+      description: Overlap between chunks in characters
+  workspaces:
+    - name: shared-workspace
+      description: Shared workspace (PVC) for passing data between tasks
+  tasks:
+    - name: fetch-document
+      taskRef:
+        name: fetch-document
+      params:
+        - name: url
+          value: $(params.document-url)
+      workspaces:
+        - name: shared-workspace
+          workspace: shared-workspace
+    - name: parse-with-docling
+      runAfter:
+        - fetch-document
+      taskRef:
+        name: parse-with-docling
+      workspaces:
+        - name: shared-workspace
+          workspace: shared-workspace
+    - name: chunk-embed-store
+      runAfter:
+        - parse-with-docling
+      taskRef:
+        name: chunk-embed-store
+      params:
+        - name: document-name
+          value: $(params.document-name)
+        - name: source-url
+          value: $(params.document-url)
+        - name: chunk-size
+          value: $(params.chunk-size)
+        - name: chunk-overlap
+          value: $(params.chunk-overlap)
+      workspaces:
+        - name: shared-workspace
+          workspace: shared-workspace

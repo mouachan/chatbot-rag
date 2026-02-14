@@ -1,0 +1,10 @@
+{{- if .Values.deploy.embedding }}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Values.embedding.namespace }}
+  labels:
+    {{- include "chatbot-rag.labels" . | nindent 4 }}
+    opendatahub.io/dashboard: "true"
+{{- end }}

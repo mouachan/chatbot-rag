@@ -1,0 +1,21 @@
+{{- if and .Values.deploy.application .Values.application.route.enabled }}
+---
+kind: Route
+apiVersion: route.openshift.io/v1
+metadata:
+  name: {{ .Values.application.name }}
+  labels:
+    {{- include "chatbot-rag.labels" . | nindent 4 }}
+    {{- include "chatbot-rag.selectorLabels" . | nindent 4 }}
+spec:
+  to:
+    kind: Service
+    name: {{ .Values.application.name }}
+    weight: 100
+  port:
+    targetPort: http
+  tls:
+    termination: {{ .Values.application.route.tls.termination }}
+    insecureEdgeTerminationPolicy: {{ .Values.application.route.tls.insecureEdgeTerminationPolicy }}
+  wildcardPolicy: None
+{{- end }}

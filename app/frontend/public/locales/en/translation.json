@@ -1,0 +1,27 @@
+{
+  "language_code": "en-US",
+  "app_title": "EU Chatbot",
+  "app_menu": {
+    "chat_documentation": "EU Chatbot"
+  },
+  "app_header": {
+    "powered_by": "EU Chatbot",
+    "help": {
+      "header": "Information",
+      "body": "This application is a demonstration chatbot for EU-related topics. For demonstration purposes only.",
+      "footer": "Powered by AI and Retrieval-Augmented Generation (RAG)."
+    },
+    "select_language": "Select your language",
+    "anonymous_user": "Anonymous User"
+  },
+  "chat": {
+    "title": "Chatbot",
+    "placeholder": "Ask me anything...",
+    "new_chat": "Start a new chat",
+    "disclaimer1": "This assistant is powered by an AI. It may display inaccurate information, so please double-check the responses.",
+    "disclaimer2": "This is a demonstration chatbot for EU-related topics. For demonstration purposes only.",
+    "content": {
+      "greeting": "Hi! How can I help you today?"
+    }
+  }
+}

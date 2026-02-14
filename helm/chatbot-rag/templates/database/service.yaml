@@ -1,0 +1,19 @@
+{{- if .Values.deploy.database }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Values.database.name }}
+  labels:
+    {{- include "chatbot-rag.labels" . | nindent 4 }}
+    {{- include "chatbot-rag.dbSelectorLabels" . | nindent 4 }}
+spec:
+  ports:
+    - name: postgresql
+      protocol: TCP
+      port: {{ .Values.database.port }}
+      targetPort: {{ .Values.database.port }}
+  selector:
+    {{- include "chatbot-rag.dbSelectorLabels" . | nindent 4 }}
+  type: ClusterIP
+{{- end }}

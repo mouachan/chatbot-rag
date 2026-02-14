@@ -1,0 +1,64 @@
+{{- if .Values.deploy.database }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Values.database.name }}
+  labels:
+    {{- include "chatbot-rag.labels" . | nindent 4 }}
+    {{- include "chatbot-rag.dbSelectorLabels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "chatbot-rag.dbSelectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "chatbot-rag.dbSelectorLabels" . | nindent 8 }}
+    spec:
+      containers:
+        - name: {{ .Values.database.name }}
+          image: {{ .Values.database.image }}
+          ports:
+            - containerPort: {{ .Values.database.port }}
+              protocol: TCP
+          env:
+            - name: POSTGRESQL_DATABASE
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Values.database.name }}-config
+                  key: POSTGRES_DB
+            - name: POSTGRESQL_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Values.database.name }}-config
+                  key: POSTGRES_USER
+            - name: POSTGRESQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.name }}-secret
+                  key: POSTGRES_PASSWORD
+            - name: POSTGRESQL_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.name }}-secret
+                  key: POSTGRES_ADMIN_PASSWORD
+          volumeMounts:
+            - name: postgresql-storage
+              mountPath: /var/lib/postgresql/data
+            - name: init-sql
+              mountPath: /opt/app-root/src/postgresql-init/
+              readOnly: true
+          {{- with .Values.database.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      volumes:
+        - name: postgresql-storage
+          persistentVolumeClaim:
+            claimName: {{ .Values.database.name }}-pvc
+        - name: init-sql
+          configMap:
+            name: {{ .Values.database.name }}-init-sql
+{{- end }}

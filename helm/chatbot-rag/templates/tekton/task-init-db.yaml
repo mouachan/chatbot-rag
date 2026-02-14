@@ -1,0 +1,74 @@
+{{- if .Values.deploy.tektonPipeline }}
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: init-db
+  labels:
+    app.kubernetes.io/component: tekton-pipeline
+    app.kubernetes.io/part-of: chatbot-rag
+spec:
+  params:
+    - name: embedding-dim
+      type: string
+      default: "768"
+      description: Vector dimension for embedding column
+  steps:
+    - name: init-db
+      image: {{ .Values.database.image }}
+      env:
+        - name: PGHOST
+          value: {{ .Values.database.name | quote }}
+        - name: PGPORT
+          value: {{ .Values.database.port | quote }}
+        - name: PGDATABASE
+          value: {{ .Values.database.dbName | quote }}
+        - name: PGUSER
+          value: "postgres"
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Values.database.name }}-secret
+              key: POSTGRES_ADMIN_PASSWORD
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        echo "Initializing database schema..."
+
+        psql <<'EOSQL'
+        CREATE EXTENSION IF NOT EXISTS vector;
+
+        CREATE TABLE IF NOT EXISTS documents (
+            id SERIAL PRIMARY KEY,
+            filename VARCHAR(500) NOT NULL,
+            source_type VARCHAR(50) NOT NULL,
+            source_url TEXT,
+            mime_type VARCHAR(100),
+            file_size BIGINT,
+            chunk_count INTEGER DEFAULT 0,
+            chunk_size INTEGER,
+            chunk_overlap INTEGER,
+            ingested_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+            status VARCHAR(50) DEFAULT 'processing'
+        );
+
+        CREATE TABLE IF NOT EXISTS chunks (
+            id SERIAL PRIMARY KEY,
+            document_id INTEGER REFERENCES documents(id) ON DELETE CASCADE,
+            chunk_index INTEGER NOT NULL,
+            content TEXT NOT NULL,
+            embedding vector($(params.embedding-dim)),
+            metadata JSONB DEFAULT '{}'::jsonb,
+            created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_chunks_document_id ON chunks(document_id);
+
+        -- Grant privileges to the application user
+        GRANT ALL PRIVILEGES ON TABLE documents TO {{ .Values.database.user }};
+        GRANT ALL PRIVILEGES ON TABLE chunks TO {{ .Values.database.user }};
+        GRANT USAGE, SELECT ON SEQUENCE documents_id_seq TO {{ .Values.database.user }};
+        GRANT USAGE, SELECT ON SEQUENCE chunks_id_seq TO {{ .Values.database.user }};
+        EOSQL
+
+        echo "Database schema initialized successfully."
+{{- end }}

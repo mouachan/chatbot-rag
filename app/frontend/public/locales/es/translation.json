@@ -1,0 +1,27 @@
+{
+  "language_code": "es-ES",
+  "app_title": "EU Chatbot",
+  "app_menu": {
+    "chat_documentation": "EU Chatbot"
+  },
+  "app_header": {
+    "powered_by": "EU Chatbot",
+    "help": {
+      "header": "Información",
+      "body": "Esta aplicación es un chatbot de demostración para temas relacionados con la UE. Solo para fines de demostración.",
+      "footer": "Impulsado por IA y generación aumentada por recuperación (RAG)."
+    },
+    "select_language": "Selecciona tu idioma",
+    "anonymous_user": "Usuario anónimo"
+  },
+  "chat": {
+    "title": "Chatbot",
+    "placeholder": "Pregúntame lo que quieras...",
+    "new_chat": "Iniciar un nuevo chat",
+    "disclaimer1": "Este asistente funciona con inteligencia artificial. Puede mostrar información incorrecta, así que verifica las respuestas.",
+    "disclaimer2": "Este es un chatbot de demostración para temas relacionados con la UE. Solo para fines de demostración.",
+    "content": {
+      "greeting": "¡Hola! ¿En qué puedo ayudarte hoy?"
+    }
+  }
+}

@@ -1,0 +1,60 @@
+{{- if .Values.deploy.ingestionJob }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Values.ingestionJob.name }}
+  labels:
+    {{- include "chatbot-rag.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "10"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: {{ .Values.ingestionJob.backoffLimit }}
+  template:
+    metadata:
+      labels:
+        app: rag-ingestion
+    spec:
+      containers:
+        - name: ingestion
+          image: {{ .Values.application.image.repository }}:{{ .Values.application.image.tag }}
+          command: ["python", "ingestion_pipeline.py"]
+          args:
+            - "--chunk-size"
+            - {{ .Values.ingestionJob.chunkSize | quote }}
+            - "--chunk-overlap"
+            - {{ .Values.ingestionJob.chunkOverlap | quote }}
+          env:
+            - name: PGVECTOR_HOST
+              value: {{ .Values.database.name | quote }}
+            - name: PGVECTOR_PORT
+              value: {{ .Values.database.port | quote }}
+            - name: PGVECTOR_DB
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Values.database.name }}-config
+                  key: POSTGRES_DB
+            - name: PGVECTOR_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Values.database.name }}-config
+                  key: POSTGRES_USER
+            - name: PGVECTOR_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.name }}-secret
+                  key: POSTGRES_PASSWORD
+            - name: EMBEDDING_ENDPOINT
+              value: {{ .Values.application.embedding.endpoint | quote }}
+            - name: EMBEDDING_MODEL
+              value: {{ .Values.application.embedding.model | quote }}
+            - name: EMBEDDING_DIM
+              value: {{ .Values.application.embedding.dim | quote }}
+          {{- with .Values.ingestionJob.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      restartPolicy: Never
+{{- end }}

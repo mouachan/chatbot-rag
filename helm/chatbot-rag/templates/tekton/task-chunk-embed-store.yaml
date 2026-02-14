@@ -1,0 +1,75 @@
+{{- if .Values.deploy.tektonPipeline }}
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: chunk-embed-store
+  labels:
+    app.kubernetes.io/component: tekton-pipeline
+    app.kubernetes.io/part-of: chatbot-rag
+spec:
+  params:
+    - name: document-name
+      type: string
+      description: Human-readable document name for metadata
+    - name: source-url
+      type: string
+      description: Source URL for metadata
+    - name: chunk-size
+      type: string
+      default: "1000"
+    - name: chunk-overlap
+      type: string
+      default: "200"
+    - name: embedding-endpoint
+      type: string
+      description: Embedding API endpoint URL
+    - name: embedding-model
+      type: string
+      description: Embedding model name
+    - name: embedding-api-key
+      type: string
+      default: "dummy"
+    - name: embedding-dimensions
+      type: string
+      default: ""
+  workspaces:
+    - name: shared-workspace
+      description: Workspace containing the parsed markdown document
+  steps:
+    - name: chunk-embed-store
+      image: {{ .Values.application.image.repository }}:{{ .Values.application.image.tag }}
+      env:
+        - name: DB_HOST
+          value: {{ .Values.database.name | quote }}
+        - name: DB_PORT
+          value: {{ .Values.database.port | quote }}
+        - name: DB_NAME
+          value: {{ .Values.database.dbName | quote }}
+        - name: DB_USER
+          value: {{ .Values.database.user | quote }}
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Values.database.name }}-secret
+              key: POSTGRES_PASSWORD
+        - name: EMBEDDING_ENDPOINT
+          value: "$(params.embedding-endpoint)"
+        - name: EMBEDDING_API_KEY
+          value: "$(params.embedding-api-key)"
+        - name: EMBEDDING_MODEL
+          value: "$(params.embedding-model)"
+        - name: EMBEDDING_DIMENSIONS
+          value: "$(params.embedding-dimensions)"
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        echo "Running chunk-embed-store..."
+        echo "  Embedding endpoint: ${EMBEDDING_ENDPOINT}"
+        echo "  Embedding model: ${EMBEDDING_MODEL}"
+        python /opt/app-root/src/chunk_embed_store.py \
+          --input-file "$(workspaces.shared-workspace.path)/document.md" \
+          --doc-name "$(params.document-name)" \
+          --source-url "$(params.source-url)" \
+          --chunk-size "$(params.chunk-size)" \
+          --chunk-overlap "$(params.chunk-overlap)"
+{{- end }}

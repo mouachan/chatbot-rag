@@ -1,0 +1,55 @@
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: rag-ingestion-ai-act
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app: rag-ingestion
+    spec:
+      containers:
+      - name: ingestion
+        image: quay.io/mouachan/chatbot-rag:latest
+        command: ["python", "ingestion_pipeline.py"]
+        args:
+          - "--chunk-size"
+          - "1000"
+          - "--chunk-overlap"
+          - "200"
+        env:
+        - name: PGVECTOR_HOST
+          value: 'postgresql'
+        - name: PGVECTOR_PORT
+          value: '5432'
+        - name: PGVECTOR_DB
+          valueFrom:
+            configMapKeyRef:
+              name: postgresql-config
+              key: POSTGRES_DB
+        - name: PGVECTOR_USER
+          valueFrom:
+            configMapKeyRef:
+              name: postgresql-config
+              key: POSTGRES_USER
+        - name: PGVECTOR_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: postgresql-secret
+              key: POSTGRES_PASSWORD
+        - name: EMBEDDING_ENDPOINT
+          value: 'http://gemma-predictor.embeddinggemma-300m.svc.cluster.local/v1'
+        - name: EMBEDDING_MODEL
+          value: 'intfloat/multilingual-e5-large'
+        - name: EMBEDDING_DIM
+          value: '768'
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "500m"
+          limits:
+            memory: "2Gi"
+            cpu: "2000m"
+      restartPolicy: Never

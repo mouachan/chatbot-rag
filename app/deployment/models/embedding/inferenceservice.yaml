@@ -1,0 +1,56 @@
+---
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: gemma
+  annotations:
+    opendatahub.io/genai-use-case: chat, natural language processing, text generation, question answering
+    opendatahub.io/model-type: generative
+    openshift.io/description: Gemma embedding model
+    openshift.io/display-name: embeddinggemma-300m
+    security.opendatahub.io/enable-auth: "false"
+    serving.kserve.io/deploymentMode: RawDeployment
+    serving.kserve.io/stop: "false"
+  labels:
+    networking.kserve.io/visibility: exposed
+    opendatahub.io/dashboard: "true"
+    opendatahub.io/genai-asset: "true"
+spec:
+  predictor:
+    automountServiceAccountToken: false
+    maxReplicas: 1
+    minReplicas: 1
+    model:
+      args:
+        - --model
+        - /mnt/models/embeddinggemma-300m
+        - --gpu-memory-utilization
+        - "0.90"
+        - --max-model-len
+        - "2048"
+        - --tensor-parallel-size
+        - "1"
+        - --dtype=auto
+        - --enforce-eager
+        - --served-model-name
+        - embeddinggemma-300m
+      modelFormat:
+        name: vLLM
+      name: ""
+      resources:
+        limits:
+          cpu: "2"
+          memory: 8Gi
+          nvidia.com/gpu: "1"
+        requests:
+          cpu: "1"
+          memory: 8Gi
+          nvidia.com/gpu: "1"
+      runtime: gemma
+      storageUri: pvc://embedding-model
+    nodeSelector:
+      node-role.kubernetes.io/gpu: ""
+    tolerations:
+      - effect: NoSchedule
+        key: nvidia.com/gpu
+        operator: Exists

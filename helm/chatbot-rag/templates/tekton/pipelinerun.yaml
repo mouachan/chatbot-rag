@@ -1,0 +1,39 @@
+{{- if .Values.deploy.tektonPipeline }}
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  name: {{ .Values.tektonPipeline.name }}-run
+  labels:
+    app.kubernetes.io/component: tekton-pipeline
+    app.kubernetes.io/part-of: chatbot-rag
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+    helm.sh/hook-weight: "10"
+spec:
+  pipelineRef:
+    name: {{ .Values.tektonPipeline.name }}
+  params:
+    - name: document-url
+      value: {{ .Values.tektonPipeline.documentUrl | quote }}
+    - name: document-name
+      value: {{ .Values.tektonPipeline.documentName | quote }}
+    - name: chunk-size
+      value: {{ .Values.tektonPipeline.chunkSize | quote }}
+    - name: chunk-overlap
+      value: {{ .Values.tektonPipeline.chunkOverlap | quote }}
+    - name: embedding-endpoint
+      value: {{ .Values.application.embedding.endpoint | quote }}
+    - name: embedding-model
+      value: {{ .Values.application.embedding.model | quote }}
+    - name: embedding-api-key
+      value: "dummy"
+    - name: embedding-dimensions
+      value: {{ .Values.application.embedding.apiDimensions | quote }}
+    - name: embedding-dim
+      value: {{ .Values.application.embedding.dim | quote }}
+  workspaces:
+    - name: shared-workspace
+      persistentVolumeClaim:
+        claimName: {{ .Values.tektonPipeline.name }}-workspace
+{{- end }}

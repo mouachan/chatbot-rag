@@ -1,0 +1,32 @@
+{{- if .Values.deploy.tektonPipeline }}
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: fetch-document
+  labels:
+    app.kubernetes.io/component: tekton-pipeline
+    app.kubernetes.io/part-of: chatbot-rag
+spec:
+  params:
+    - name: url
+      type: string
+      description: URL of the document to fetch
+  workspaces:
+    - name: shared-workspace
+      description: Workspace to store the fetched document
+  steps:
+    - name: fetch
+      image: registry.access.redhat.com/ubi9/ubi-minimal:latest
+      resources:
+        limits:
+          memory: {{ .Values.tektonPipeline.resources.fetch.limits.memory }}
+          cpu: {{ .Values.tektonPipeline.resources.fetch.limits.cpu }}
+      script: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        echo "Fetching document from $(params.url)"
+        curl -fsSL -o $(workspaces.shared-workspace.path)/input.html "$(params.url)"
+        FILE_SIZE=$(stat -c%s $(workspaces.shared-workspace.path)/input.html 2>/dev/null || stat -f%z $(workspaces.shared-workspace.path)/input.html)
+        echo "Downloaded ${FILE_SIZE} bytes to input.html"
+        ls -lh $(workspaces.shared-workspace.path)/input.html
+{{- end }}

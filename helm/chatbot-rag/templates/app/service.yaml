@@ -1,0 +1,19 @@
+{{- if .Values.deploy.application }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Values.application.name }}
+  labels:
+    {{- include "chatbot-rag.labels" . | nindent 4 }}
+    {{- include "chatbot-rag.selectorLabels" . | nindent 4 }}
+spec:
+  ports:
+    - name: http
+      protocol: TCP
+      port: {{ .Values.application.port }}
+      targetPort: {{ .Values.application.port }}
+  selector:
+    {{- include "chatbot-rag.selectorLabels" . | nindent 4 }}
+  type: ClusterIP
+{{- end }}

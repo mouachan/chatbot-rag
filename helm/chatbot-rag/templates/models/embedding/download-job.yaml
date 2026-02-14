@@ -1,0 +1,59 @@
+{{- if and .Values.deploy.embedding .Values.embedding.downloadJob.enabled }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: download-{{ .Values.embedding.name }}-inf
+  namespace: {{ .Values.embedding.namespace }}
+  labels:
+    {{- include "chatbot-rag.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install
+    helm.sh/hook-weight: "1"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      name: download-{{ .Values.embedding.name }}-inf
+    spec:
+      containers:
+        - name: download
+          image: {{ .Values.embedding.downloadJob.image }}
+          imagePullPolicy: IfNotPresent
+          command:
+            - hf
+            - download
+            - $(MODEL_NAME)
+            - --local-dir
+            - $(DOWNLOAD_PATH)
+            - --token
+            - $(HF_TOKEN)
+          env:
+            - name: HF_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  key: token
+                  name: hf-token
+            - name: MODEL_NAME
+              value: {{ .Values.embedding.modelName }}
+            - name: DOWNLOAD_PATH
+              value: {{ .Values.embedding.downloadPath }}
+          {{- with .Values.embedding.downloadJob.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - mountPath: /mnt/models
+              name: model-storage
+            - mountPath: /tmp
+              name: temp
+      restartPolicy: Never
+      volumes:
+        - name: model-storage
+          persistentVolumeClaim:
+            claimName: embedding-model
+        - name: temp
+          emptyDir:
+            sizeLimit: 25Gi
+{{- end }}

@@ -1,0 +1,22 @@
+# Stage 1: Build frontend
+FROM registry.access.redhat.com/ubi9/nodejs-18-minimal AS frontend-builder
+USER 0
+COPY frontend /tmp/frontend
+WORKDIR /tmp/frontend
+RUN npm ci && npm run build
+
+# Stage 2: Final image with Python backend + built frontend
+FROM registry.access.redhat.com/ubi9/python-39
+USER 0
+RUN dnf install -y python3-devel gcc && dnf clean all
+USER 1001
+
+COPY backend /opt/app-root/src/
+WORKDIR /opt/app-root/src
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Copy built frontend into backend public dir
+COPY --from=frontend-builder /tmp/frontend/dist /opt/app-root/src/public
+
+EXPOSE 5000
+CMD ["python", "app.py"]

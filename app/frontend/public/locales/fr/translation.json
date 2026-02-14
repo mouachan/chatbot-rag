@@ -1,0 +1,27 @@
+{
+  "language_code": "fr-FR",
+  "app_title": "EU Chatbot",
+  "app_menu": {
+    "chat_documentation": "EU Chatbot"
+  },
+  "app_header": {
+    "powered_by": "EU Chatbot",
+    "help": {
+      "header": "Informations",
+      "body": "Cette application est un chatbot de démonstration pour les sujets liés à l'UE. À des fins de démonstration uniquement.",
+      "footer": "Propulsé par l'IA et la génération augmentée par récupération (RAG)."
+    },
+    "select_language": "Sélectionnez votre langue",
+    "anonymous_user": "Utilisateur anonyme"
+  },
+  "chat": {
+    "title": "Chatbot",
+    "placeholder": "Posez-moi une question...",
+    "new_chat": "Commencer une nouvelle conversation",
+    "disclaimer1": "Cet assistant est propulsé par une intelligence artificielle. Il peut afficher des informations inexactes, veuillez donc vérifier les réponses.",
+    "disclaimer2": "Ceci est un chatbot de démonstration pour les sujets liés à l'UE. À des fins de démonstration uniquement.",
+    "content": {
+      "greeting": "Bonjour ! Comment puis-je vous aider aujourd'hui ?"
+    }
+  }
+}
