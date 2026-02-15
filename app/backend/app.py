@@ -244,42 +244,61 @@ async def rag_ingest_file(
     effective_chunk_size = chunk_size or rag_runtime_config["chunk_size"]
     effective_chunk_overlap = chunk_overlap or rag_runtime_config["chunk_overlap"]
 
-    # Save uploaded file to a temp location
+    # Stream uploaded file to disk to avoid holding it in memory
+    import gc
     suffix = os.path.splitext(file.filename)[1] if file.filename else ".txt"
+    file_size = 0
     with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-        content = await file.read()
-        tmp.write(content)
+        while True:
+            chunk_data = await file.read(1024 * 1024)  # Read 1MB at a time
+            if not chunk_data:
+                break
+            file_size += len(chunk_data)
+            tmp.write(chunk_data)
         tmp_path = tmp.name
 
     try:
-        # Parse the file
-        text = doc_processor.parse_file(tmp_path, file.content_type)
-        if not text or not text.strip():
-            raise HTTPException(status_code=400, detail="Could not extract text from file")
+        is_pdf = (file.content_type == "application/pdf" or
+                  (file.filename and file.filename.lower().endswith(".pdf")))
 
-        # Chunk the text
-        chunks = doc_processor.chunk_text(text, effective_chunk_size, effective_chunk_overlap)
+        if is_pdf:
+            # PDF: use Docling + HierarchicalChunker (semantic chunking)
+            # Parses and chunks in one step, then frees Docling memory
+            chunks = doc_processor.parse_pdf_to_chunks(tmp_path)
+            text_length = sum(len(c) for c in chunks)
+        else:
+            # Other formats: parse then chunk
+            text = doc_processor.parse_file(tmp_path, file.content_type)
+            if not text or not text.strip():
+                raise HTTPException(status_code=400, detail="Could not extract text from file")
+            text_length = len(text)
+            chunks = doc_processor.chunk_text(text, effective_chunk_size, effective_chunk_overlap)
+            del text
+            gc.collect()
+
         if not chunks:
             raise HTTPException(status_code=400, detail="No chunks generated from file")
+
+        _logger.info(f"File '{file.filename}': {text_length} chars, {len(chunks)} chunks")
 
         # Create document record
         doc_id = await rag_engine.create_document(
             filename=file.filename or "uploaded_file",
             source_type="file",
             mime_type=file.content_type,
-            file_size=len(content),
+            file_size=file_size,
             chunk_size=effective_chunk_size,
             chunk_overlap=effective_chunk_overlap,
         )
 
-        # Ingest chunks (runs in background for large files)
+        # Ingest chunks in batches (frees each batch after processing)
         count = await rag_engine.ingest_chunks(doc_id, chunks)
 
         return {
             "document_id": doc_id,
             "filename": file.filename,
             "chunk_count": count,
-            "text_length": len(text),
+            "text_length": text_length,
             "status": "completed",
         }
     finally:

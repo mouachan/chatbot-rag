@@ -50,8 +50,8 @@ application:
 
   # Embedding endpoint used by the app
   embedding:
-    endpoint: "http://gemma-predictor.embeddinggemma-300m.svc.cluster.local:8080/v1"
-    model: "embeddinggemma-300m"
+    endpoint: "http://<your-embedding-service>:8080/v1"
+    model: "<your-embedding-model>"
     dim: 768
     # Dimensions to pass to the embedding API (empty = use model default).
     # Some models (e.g. embeddinggemma) don't support overriding dimensions.

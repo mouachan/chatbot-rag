@@ -33,7 +33,7 @@ opentelemetry-instrumentation-httpx==0.48b0
 opentelemetry-exporter-otlp==1.27.0
 asyncpg==0.30.0
 pgvector==0.3.6
-PyPDF2==3.0.1
+docling==2.70.0
 python-docx==1.1.2
 beautifulsoup4==4.12.3
 lxml==5.3.1

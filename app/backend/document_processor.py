@@ -1,3 +1,4 @@
+import gc
 import logging
 import os
 import tempfile
@@ -12,6 +13,8 @@ _logger = logging.getLogger(__name__)
 class DocumentProcessor:
     """
     Handles document parsing (PDF, DOCX, TXT, MD, URL) and text chunking.
+    Uses Docling with pypdfium2 backend for PDF parsing (lightweight).
+    Requires DOCFLOW_PDF_BACKEND=pypdfium2 env var set before import.
     """
 
     def parse_file(self, file_path: str, mime_type: Optional[str] = None) -> str:
@@ -29,8 +32,52 @@ class DocumentProcessor:
         elif mime_type.startswith("text/"):
             return self._parse_text(file_path)
         else:
-            # Fallback: try as text
             return self._parse_text(file_path)
+
+    def parse_pdf_to_chunks(self, file_path: str) -> List[str]:
+        """Parse PDF with Docling and return chunks using HierarchicalChunker.
+        This combines parsing + chunking in one step for better semantic chunking."""
+        from docling.document_converter import DocumentConverter, PdfFormatOption
+        from docling.datamodel.pipeline_options import PdfPipelineOptions
+        from docling.datamodel.base_models import InputFormat
+        from docling.backend.pypdfium2_backend import PyPdfiumDocumentBackend
+        from docling_core.transforms.chunker import HierarchicalChunker
+
+        _logger.info(f"Parsing PDF with Docling (pypdfium2 backend): {file_path}")
+
+        pipeline_options = PdfPipelineOptions()
+        pipeline_options.do_ocr = False
+        pipeline_options.do_table_structure = False
+        pipeline_options.generate_page_images = False
+        pipeline_options.generate_picture_images = False
+
+        converter = DocumentConverter(
+            format_options={
+                InputFormat.PDF: PdfFormatOption(
+                    pipeline_options=pipeline_options,
+                    backend=PyPdfiumDocumentBackend,
+                ),
+            }
+        )
+
+        result = converter.convert(file_path)
+        doc = result.document
+        text = doc.export_to_markdown()
+        _logger.info(f"  PDF parsed: {len(text)} chars extracted")
+
+        # Chunk using Docling's HierarchicalChunker (semantic aware)
+        MIN_CHUNK_LENGTH = 50
+        chunker = HierarchicalChunker()
+        raw_chunks = [chunk.text for chunk in chunker.chunk(doc)]
+        chunks = [c for c in raw_chunks if len(c.strip()) >= MIN_CHUNK_LENGTH]
+        _logger.info(f"  HierarchicalChunker: {len(raw_chunks)} raw, {len(chunks)} after filtering (<{MIN_CHUNK_LENGTH} chars removed)")
+
+        # Free Docling resources
+        del result, doc, converter, chunker, text
+        gc.collect()
+        _logger.info("  Docling resources freed")
+
+        return chunks
 
     def _guess_mime_type(self, file_path: str) -> str:
         ext = os.path.splitext(file_path)[1].lower()
@@ -46,15 +93,39 @@ class DocumentProcessor:
         return mime_map.get(ext, "text/plain")
 
     def _parse_pdf(self, file_path: str) -> str:
-        from PyPDF2 import PdfReader
+        """Parse PDF to text using Docling with pypdfium2 backend."""
+        from docling.document_converter import DocumentConverter, PdfFormatOption
+        from docling.datamodel.pipeline_options import PdfPipelineOptions
+        from docling.datamodel.base_models import InputFormat
+        from docling.backend.pypdfium2_backend import PyPdfiumDocumentBackend
 
-        reader = PdfReader(file_path)
-        text_parts = []
-        for page in reader.pages:
-            page_text = page.extract_text()
-            if page_text:
-                text_parts.append(page_text)
-        return "\n\n".join(text_parts)
+        _logger.info(f"Parsing PDF with Docling (pypdfium2 backend): {file_path}")
+
+        pipeline_options = PdfPipelineOptions()
+        pipeline_options.do_ocr = False
+        pipeline_options.do_table_structure = False
+        pipeline_options.generate_page_images = False
+        pipeline_options.generate_picture_images = False
+
+        converter = DocumentConverter(
+            format_options={
+                InputFormat.PDF: PdfFormatOption(
+                    pipeline_options=pipeline_options,
+                    backend=PyPdfiumDocumentBackend,
+                ),
+            }
+        )
+
+        result = converter.convert(file_path)
+        text = result.document.export_to_markdown()
+        _logger.info(f"  PDF parsed: {len(text)} chars extracted")
+
+        # Free Docling resources
+        del result, converter
+        gc.collect()
+        _logger.info("  Docling resources freed")
+
+        return text
 
     def _parse_docx(self, file_path: str) -> str:
         from docx import Document
@@ -78,7 +149,6 @@ class DocumentProcessor:
 
         content_type = response.headers.get("content-type", "")
         if "pdf" in content_type:
-            # Save to temp file and parse as PDF
             with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
                 tmp.write(response.content)
                 tmp_path = tmp.name
@@ -89,18 +159,11 @@ class DocumentProcessor:
 
         # Parse as HTML
         soup = BeautifulSoup(response.text, "lxml")
-
-        # Remove script and style elements
         for element in soup(["script", "style", "nav", "header", "footer"]):
             element.decompose()
-
-        # Get text
         text = soup.get_text(separator="\n")
-
-        # Clean up whitespace
         lines = [line.strip() for line in text.splitlines()]
         text = "\n".join(line for line in lines if line)
-
         return text
 
     def chunk_text(
@@ -121,13 +184,10 @@ class DocumentProcessor:
             end = start + chunk_size
 
             if end < text_len:
-                # Try to break at a paragraph boundary
                 boundary = text.rfind("\n\n", start, end)
                 if boundary == -1 or boundary <= start:
-                    # Try sentence boundary
                     boundary = text.rfind(". ", start, end)
                 if boundary == -1 or boundary <= start:
-                    # Try word boundary
                     boundary = text.rfind(" ", start, end)
                 if boundary > start:
                     end = boundary + 1

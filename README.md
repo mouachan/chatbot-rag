@@ -9,6 +9,7 @@ A multimodal chatbot with Retrieval-Augmented Generation (RAG) capabilities, dep
 - [Project Structure](#project-structure)
 - [Prerequisites](#prerequisites)
 - [Local Development](#local-development)
+- [Run with Docker Compose](#run-with-docker-compose)
 - [Container Image Build](#container-image-build)
 - [Deployment on OpenShift](#deployment-on-openshift)
   - [1. Create the Namespace](#1-create-the-namespace)
@@ -31,11 +32,13 @@ A multimodal chatbot with Retrieval-Augmented Generation (RAG) capabilities, dep
 - **Source Citations**: Displays the RAG sources used to generate each answer, with relevance scores
 - **Embedding Model Display**: Shows which embedding model was used for retrieval
 - **Configurable RAG Parameters**: Adjust chunk size, chunk overlap, top-K results, and temperature via the UI
-- **Document Upload**: Upload PDF, DOCX, HTML, or TXT files directly through the UI for ingestion
+- **Document Upload**: Upload PDF, DOCX, HTML, or TXT files directly through the UI for ingestion (PDF parsing via [Docling](https://github.com/docling-project/docling) with pypdfium2 backend)
 - **Tekton Pipeline Ingestion**: Automated document ingestion pipeline (fetch, parse with Docling, chunk, embed, store)
 - **Multilingual UI**: Supports 6 languages (English, French, German, Spanish, Chinese, Japanese)
 - **Dark/Light Theme**: Automatic theme detection with manual toggle
 - **OpenTelemetry**: Optional tracing and observability integration
+
+![EU Chatbot - RAG with sources and embedding model](docs/eu-chatbot-rag-screenshot.png)
 
 ## Architecture
 
@@ -121,8 +124,6 @@ chatbot-rag/
 │   │   ├── chatbot.py                 # LLM client (OpenAI-compatible API)
 │   │   ├── rag_engine.py              # RAG engine (pgvector search, embedding, context)
 │   │   ├── document_processor.py      # PDF/DOCX/HTML/TXT parsing for uploads
-│   │   ├── chunk_embed_store.py       # Standalone script for Tekton pipeline ingestion
-│   │   ├── ingestion_pipeline.py      # In-app ingestion pipeline
 │   │   ├── config.json                # LLM configuration (endpoints, models)
 │   │   └── requirements.txt
 │   └── frontend/
@@ -193,11 +194,68 @@ npm run start:dev
 
 The frontend dev server proxies API requests to the backend on port 5000.
 
+## Run with Docker Compose
+
+The easiest way to test the full stack locally (app + database). You only need an LLM and an embedding model accessible via OpenAI-compatible API.
+
+### Prerequisites
+
+- Docker or Podman with `docker-compose` / `podman-compose`
+- An LLM endpoint (e.g. Ollama, vLLM, or an OpenAI-compatible API)
+- An embedding endpoint (e.g. vLLM serving `embeddinggemma-300m`, or OpenAI API)
+
+### 1. Configure your LLM endpoint
+
+Edit `app/backend/config.json` with your LLM endpoint:
+
+```json
+{
+    "llms": [
+        {
+            "name": "my-model",
+            "inference_endpoint": "http://host.docker.internal:11434/v1",
+            "api_key": "dummy",
+            "model_name": "llama3",
+            "max_tokens": 1200,
+            "temperature": 0.0,
+            "supports_vision": false
+        }
+    ]
+}
+```
+
+### 2. Start the stack
+
+```bash
+# Set your embedding endpoint (optional, defaults to host.docker.internal:8080)
+export EMBEDDING_ENDPOINT=http://host.docker.internal:8080/v1
+export EMBEDDING_MODEL=embeddinggemma-300m
+
+# Start PostgreSQL + chatbot-rag
+docker-compose up -d
+```
+
+The app is available at http://localhost:5000.
+
+### 3. Ingest a document
+
+You can ingest documents in two ways:
+
+- **Via the UI**: Toggle RAG ON, then upload a PDF/DOCX/HTML/TXT file directly in the chat
+- **Via the Tekton pipeline** (on OpenShift): Automated ingestion from a URL (fetch, parse with Docling, chunk, embed, store)
+
+### 4. Stop
+
+```bash
+docker-compose down        # Stop containers (data persists in pgdata volume)
+docker-compose down -v     # Stop and delete data
+```
+
 ## Container Image Build
 
 The application uses a multi-stage Containerfile:
 1. **Stage 1**: Builds the React frontend with Node.js 18
-2. **Stage 2**: Sets up the Python 3.9 backend and copies the built frontend
+2. **Stage 2**: Sets up the Python 3.11 backend and copies the built frontend
 
 ```bash
 # Build for linux/amd64 (required for OpenShift)
@@ -318,7 +376,7 @@ fetch-document ──┬──► parse-with-docling ──┬──► chunk-em
 | **fetch-document** | Downloads the document from a URL and saves it as `input.html` | `registry.access.redhat.com/ubi9/ubi-minimal` |
 | **parse-with-docling** | Parses HTML to Markdown using [Docling](https://github.com/docling-project/docling) | `quay.io/docling-project/docling-serve-cpu` |
 | **init-db** | Creates pgvector extension, `documents` and `chunks` tables, grants privileges (runs as postgres admin) | `postgresql-15-pgvector-c9s` |
-| **chunk-embed-store** | Chunks the markdown, generates embeddings via the embedding API, stores everything in pgvector | `quay.io/mouachan/chatbot-rag` |
+| **chunk-embed-store** | Chunks the markdown, generates embeddings via the embedding API, stores everything in pgvector | `python:3.11-slim` (self-contained inline script) |
 
 `init-db` and `parse-with-docling` run **in parallel** after `fetch-document`. `chunk-embed-store` waits for both to complete.
 
@@ -326,11 +384,11 @@ fetch-document ──┬──► parse-with-docling ──┬──► chunk-em
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `document-url` | EU AI Act URL | URL of the document to ingest |
+| `document-url` | *(required)* | URL of the document to ingest |
 | `document-name` | `EU AI Act (Regulation 2024/1689)` | Document name for metadata |
 | `chunk-size` | `1000` | Chunk size in characters |
 | `chunk-overlap` | `200` | Overlap between chunks |
-| `embedding-endpoint` | gemma endpoint | Embedding API endpoint URL |
+| `embedding-endpoint` | *(required)* | Embedding API endpoint URL |
 | `embedding-model` | `embeddinggemma-300m` | Embedding model name |
 | `embedding-api-key` | `dummy` | Embedding API key |
 | `embedding-dimensions` | `""` (model default) | Override embedding dimensions |
@@ -355,13 +413,13 @@ spec:
     name: rag-ingestion-pipeline
   params:
     - name: document-url
-      value: "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32024R1689"
+      value: "https://example.com/your-document"
     - name: document-name
-      value: "EU AI Act (Regulation 2024/1689)"
+      value: "My Document"
     - name: embedding-endpoint
-      value: "http://gemma-predictor.embeddinggemma-300m.svc.cluster.local:8080/v1"
+      value: "http://<your-embedding-service>:8080/v1"
     - name: embedding-model
-      value: "embeddinggemma-300m"
+      value: "<your-embedding-model>"
     - name: embedding-dim
       value: "768"
   workspaces:
@@ -444,7 +502,7 @@ Open the URL in a browser (HTTPS).
 
 | Value | Description |
 |-------|-------------|
-| `application.embedding.endpoint` | Embedding API base URL (e.g. `http://gemma-predictor...:8080/v1`) |
+| `application.embedding.endpoint` | Embedding API base URL (e.g. `http://<embedding-service>:8080/v1`) |
 | `application.embedding.model` | Model name (must match the served model name) |
 | `application.embedding.dim` | Vector dimension for the database column (768 for gemma-300m) |
 | `application.embedding.apiDimensions` | Dimensions override for the API call (empty = model default) |

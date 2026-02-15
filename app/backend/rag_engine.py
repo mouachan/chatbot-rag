@@ -28,7 +28,7 @@ class RAGEngine:
         # Embedding config
         self.embedding_endpoint = config.get(
             "EMBEDDING_ENDPOINT",
-            os.getenv("EMBEDDING_ENDPOINT", "http://gemma-predictor.embeddinggemma-300m.svc.cluster.local/v1"),
+            os.getenv("EMBEDDING_ENDPOINT", "http://<your-embedding-endpoint>/v1"),
         )
         self.embedding_model = config.get(
             "EMBEDDING_MODEL",
@@ -132,6 +132,7 @@ class RAGEngine:
 
     async def ingest_chunks(self, document_id: int, chunks: List[str], batch_size: int = 10) -> int:
         """Generate embeddings and store chunks for a document, processing in batches."""
+        import gc
         total = len(chunks)
         for batch_start in range(0, total, batch_size):
             batch_end = min(batch_start + batch_size, total)
@@ -151,6 +152,8 @@ class RAGEngine:
                         chunk_text,
                         embedding_str,
                     )
+                    del embedding, embedding_str
+            gc.collect()
             _logger.info(f"  Batch {batch_start}-{batch_end}/{total} ingested")
 
         async with self.pool.acquire() as conn:

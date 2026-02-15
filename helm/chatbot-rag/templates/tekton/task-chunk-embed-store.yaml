@@ -36,9 +36,20 @@ spec:
     - name: shared-workspace
       description: Workspace containing the parsed markdown document
   steps:
+    - name: install-deps
+      image: python:3.11-slim
+      script: |
+        #!/usr/bin/env bash
+        pip install --quiet psycopg2-binary openai docling docling-core 2>&1 | tail -1
+        echo "Dependencies installed"
+      volumeMounts:
+        - name: pip-cache
+          mountPath: /usr/local/lib/python3.11/site-packages
     - name: chunk-embed-store
-      image: {{ .Values.application.image.repository }}:{{ .Values.application.image.tag }}
+      image: python:3.11-slim
       env:
+        - name: DOCFLOW_PDF_BACKEND
+          value: "pypdfium2"
         - name: DB_HOST
           value: {{ .Values.database.name | quote }}
         - name: DB_PORT
@@ -60,16 +71,165 @@ spec:
           value: "$(params.embedding-model)"
         - name: EMBEDDING_DIMENSIONS
           value: "$(params.embedding-dimensions)"
+      volumeMounts:
+        - name: pip-cache
+          mountPath: /usr/local/lib/python3.11/site-packages
       script: |
-        #!/usr/bin/env bash
-        set -euo pipefail
-        echo "Running chunk-embed-store..."
-        echo "  Embedding endpoint: ${EMBEDDING_ENDPOINT}"
-        echo "  Embedding model: ${EMBEDDING_MODEL}"
-        python /opt/app-root/src/chunk_embed_store.py \
-          --input-file "$(workspaces.shared-workspace.path)/document.md" \
-          --doc-name "$(params.document-name)" \
-          --source-url "$(params.source-url)" \
-          --chunk-size "$(params.chunk-size)" \
-          --chunk-overlap "$(params.chunk-overlap)"
+        #!/usr/bin/env python3
+        """Chunk, embed, and store a parsed document into pgvector."""
+        import gc
+        import logging
+        import os
+        import sys
+
+        import psycopg2
+        from psycopg2.extras import execute_values
+        from openai import OpenAI
+
+        logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+        logger = logging.getLogger("chunk-embed-store")
+
+        # --- Configuration from params / env ---
+        INPUT_FILE = "$(workspaces.shared-workspace.path)/document.md"
+        DOC_NAME = "$(params.document-name)"
+        SOURCE_URL = "$(params.source-url)"
+        CHUNK_SIZE = int("$(params.chunk-size)")
+        CHUNK_OVERLAP = int("$(params.chunk-overlap)")
+        MIN_CHUNK_LENGTH = 50
+        EMBEDDING_BATCH_SIZE = 32
+
+        # --- Read input ---
+        logger.info("Reading input file: %s", INPUT_FILE)
+        with open(INPUT_FILE, "r", encoding="utf-8") as f:
+            text = f.read()
+
+        if not text.strip():
+            logger.error("Input file is empty")
+            sys.exit(1)
+        logger.info("Input: %d characters", len(text))
+
+        # --- Chunk using Docling HierarchicalChunker if possible, fallback to simple ---
+        try:
+            from docling_core.transforms.chunker import HierarchicalChunker
+            from docling_core.types.doc import DoclingDocument
+
+            doc = DoclingDocument.model_validate_json('{"name": "' + DOC_NAME + '"}')
+            # HierarchicalChunker needs a DoclingDocument; for pre-parsed markdown,
+            # fall back to simple chunking
+            raise ImportError("Use simple chunking for pre-parsed markdown")
+        except Exception:
+            logger.info("Using simple text chunking (size=%d, overlap=%d)", CHUNK_SIZE, CHUNK_OVERLAP)
+            chunks = []
+            start = 0
+            text_len = len(text)
+            while start < text_len:
+                end = start + CHUNK_SIZE
+                if end < text_len:
+                    boundary = text.rfind("\n\n", start, end)
+                    if boundary == -1 or boundary <= start:
+                        boundary = text.rfind(". ", start, end)
+                    if boundary == -1 or boundary <= start:
+                        boundary = text.rfind(" ", start, end)
+                    if boundary > start:
+                        end = boundary + 1
+                chunk = text[start:end].strip()
+                if chunk and len(chunk) >= MIN_CHUNK_LENGTH:
+                    chunks.append(chunk)
+                start = end - CHUNK_OVERLAP
+                if start >= text_len:
+                    break
+            del text
+            gc.collect()
+
+        logger.info("Created %d chunks (min length filter: %d chars)", len(chunks), MIN_CHUNK_LENGTH)
+
+        # --- Initialize embedding client ---
+        embedding_endpoint = os.environ["EMBEDDING_ENDPOINT"]
+        embedding_api_key = os.environ.get("EMBEDDING_API_KEY", "dummy")
+        embedding_model = os.environ["EMBEDDING_MODEL"]
+        dim_str = os.environ.get("EMBEDDING_DIMENSIONS", "")
+        embedding_dimensions = int(dim_str) if dim_str else None
+
+        client = OpenAI(base_url=embedding_endpoint, api_key=embedding_api_key)
+
+        # --- Generate embeddings in batches ---
+        all_embeddings = []
+        total_batches = (len(chunks) + EMBEDDING_BATCH_SIZE - 1) // EMBEDDING_BATCH_SIZE
+        for i in range(0, len(chunks), EMBEDDING_BATCH_SIZE):
+            batch = chunks[i : i + EMBEDDING_BATCH_SIZE]
+            batch_num = i // EMBEDDING_BATCH_SIZE + 1
+            logger.info("Embedding batch %d/%d (%d chunks)", batch_num, total_batches, len(batch))
+            kwargs = {"input": batch, "model": embedding_model}
+            if embedding_dimensions:
+                kwargs["dimensions"] = embedding_dimensions
+            response = client.embeddings.create(**kwargs)
+            all_embeddings.extend([item.embedding for item in response.data])
+            del response
+            gc.collect()
+
+        logger.info("Generated %d embeddings", len(all_embeddings))
+
+        # --- Store in database ---
+        conn = psycopg2.connect(
+            host=os.environ["DB_HOST"],
+            port=int(os.environ.get("DB_PORT", "5432")),
+            dbname=os.environ["DB_NAME"],
+            user=os.environ["DB_USER"],
+            password=os.environ["DB_PASSWORD"],
+        )
+
+        try:
+            with conn.cursor() as cur:
+                # Verify schema
+                cur.execute("""
+                    SELECT tablename FROM pg_tables
+                    WHERE schemaname = 'public' AND tablename IN ('documents', 'chunks');
+                """)
+                tables = [row[0] for row in cur.fetchall()]
+                if len(tables) < 2:
+                    raise RuntimeError(f"Missing tables: {[t for t in ['documents','chunks'] if t not in tables]}")
+
+                # Delete existing document
+                cur.execute(
+                    "DELETE FROM documents WHERE filename = %s AND source_type = %s",
+                    (DOC_NAME, "tekton-pipeline"),
+                )
+                if cur.rowcount:
+                    logger.info("Deleted %d existing document(s)", cur.rowcount)
+
+                # Insert document record
+                cur.execute(
+                    """INSERT INTO documents (filename, source_type, source_url, chunk_size, chunk_overlap, status)
+                       VALUES (%s, %s, %s, %s, %s, 'processing') RETURNING id;""",
+                    (DOC_NAME, "tekton-pipeline", SOURCE_URL, CHUNK_SIZE, CHUNK_OVERLAP),
+                )
+                doc_id = cur.fetchone()[0]
+                logger.info("Created document id=%d", doc_id)
+
+                # Insert chunks with embeddings
+                values = [
+                    (doc_id, i, chunk, str(emb))
+                    for i, (chunk, emb) in enumerate(zip(chunks, all_embeddings))
+                ]
+                execute_values(
+                    cur,
+                    "INSERT INTO chunks (document_id, chunk_index, content, embedding) VALUES %s",
+                    values,
+                )
+
+                # Mark as completed
+                cur.execute(
+                    "UPDATE documents SET status = 'completed', chunk_count = %s WHERE id = %s",
+                    (len(chunks), doc_id),
+                )
+                conn.commit()
+
+            logger.info("Stored %d chunks for document id=%d", len(chunks), doc_id)
+        finally:
+            conn.close()
+
+        logger.info("Done!")
+  volumes:
+    - name: pip-cache
+      emptyDir: {}
 {{- end }}

@@ -1,0 +1,90 @@
+version: "3.9"
+
+services:
+  # ============================================================
+  # PostgreSQL + pgvector database
+  # ============================================================
+  postgresql:
+    image: pgvector/pgvector:pg15
+    environment:
+      POSTGRES_DB: chatbot_rag
+      POSTGRES_USER: chatbot_user
+      POSTGRES_PASSWORD: changeme
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init-db.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chatbot_user -d chatbot_rag"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ============================================================
+  # Ollama - local embedding model
+  # ============================================================
+  ollama:
+    image: ollama/ollama:latest
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # ============================================================
+  # Pull the embedding model on startup
+  # ============================================================
+  ollama-pull:
+    image: curlimages/curl:latest
+    depends_on:
+      ollama:
+        condition: service_healthy
+    entrypoint: >
+      sh -c "curl -sf http://ollama:11434/api/pull -d '{\"name\": \"nomic-embed-text\"}' && echo 'Model pulled successfully'"
+    restart: "no"
+
+  # ============================================================
+  # EU Chatbot application
+  # ============================================================
+  chatbot-rag:
+    image: quay.io/mouachan/chatbot-rag:arm64
+    # Or build locally:
+    # build:
+    #   context: app
+    #   dockerfile: Containerfile.arm64
+    ports:
+      - "5000:5000"
+    environment:
+      DOCFLOW_PDF_BACKEND: pypdfium2
+      CONFIG_FILE: /opt/app-root/src/config/config.json
+      # PostgreSQL
+      PGVECTOR_HOST: postgresql
+      PGVECTOR_PORT: "5432"
+      PGVECTOR_DB: chatbot_rag
+      PGVECTOR_USER: chatbot_user
+      PGVECTOR_PASSWORD: changeme
+      # Embedding API (Ollama)
+      EMBEDDING_ENDPOINT: http://ollama:11434/v1
+      EMBEDDING_MODEL: nomic-embed-text
+      EMBEDDING_DIM: "768"
+      # RAG defaults
+      RAG_CHUNK_SIZE: "1000"
+      RAG_CHUNK_OVERLAP: "200"
+      RAG_TOP_K: "5"
+      RAG_TEMPERATURE: "0.3"
+    volumes:
+      - ./app/backend/config.json:/opt/app-root/src/config/config.json:ro
+    depends_on:
+      postgresql:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  ollama_data:
